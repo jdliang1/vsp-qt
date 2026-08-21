@@ -58,3 +58,21 @@ endif()
 if(WIN32)
     set_target_properties(vsp-studio PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
+
+# ---- 独立自测（不依赖 GUI）：ctest --test-dir build --output-on-failure ----
+enable_testing()
+add_executable(vsp-selftest
+    test/selftest.cpp
+    src/core/FdSolver2D.h
+    src/core/FdSolver2D.cpp
+    src/core/SegyWriter.h
+    src/core/SegyWriter.cpp
+    src/core/Project.h
+    src/core/Project.cpp
+)
+target_include_directories(vsp-selftest PRIVATE src)
+target_link_libraries(vsp-selftest PRIVATE Qt6::Core Qt6::Gui)
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(vsp-selftest PRIVATE OpenMP::OpenMP_CXX)
+endif()
+add_test(NAME selftest COMMAND vsp-selftest)

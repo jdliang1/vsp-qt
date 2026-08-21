@@ -22,6 +22,8 @@ signals:
 public slots:
     void onShotPicked(double x, double y);
     void refreshShots();
+    /** 工程加载/新建后，把井口等 UI 控件同步为 Project 当前值 */
+    void syncWellUi();
 
 private:
     Project *m_proj;

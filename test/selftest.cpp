@@ -1,6 +1,7 @@
-// 独立自测：不依赖 GUI，验证 FD 正演数值与 SEG-Y 输出
+// 独立自测：不依赖 GUI，验证 FD 正演数值、SEG-Y 输出与工程 JSON 回环
 #include "core/FdSolver2D.h"
 #include "core/SegyWriter.h"
+#include "core/Project.h"
 #include <QFileInfo>
 #include <cstdio>
 #include <cmath>
@@ -68,6 +69,33 @@ int main() {
     actual = QFileInfo(QStringLiteral("selftest_volume.sgy")).size();
     printf("volume segy: ok=%d size=%lld expect=%lld\n", ok, (long long)actual, (long long)expect);
     if (!ok || actual != expect) { printf("FAIL: volume segy (%s)\n", err.toUtf8().data()); return 1; }
+
+    // 工程 JSON 保存/加载回环
+    {
+        Project p1;
+        p1.brushInterface(2, 2000, 2000, 400, 30);
+        p1.addShot(1500, 2500);
+        QString err;
+        bool ok = p1.saveToJson(QStringLiteral("selftest_project.vsp.json"), &err);
+        Project p2;
+        ok = ok && p2.loadFromJson(QStringLiteral("selftest_project.vsp.json"), &err);
+        printf("project json round-trip: ok=%d\n", int(ok));
+        if (!ok) { printf("FAIL: project io (%s)\n", err.toUtf8().data()); return 1; }
+        if (p2.layers.size() != p1.layers.size() ||
+            p2.interfaces.size() != p1.interfaces.size() ||
+            p2.shots.size() != p1.shots.size() ||
+            p2.geophones.size() != p1.geophones.size()) {
+            printf("FAIL: counts mismatch\n"); return 1;
+        }
+        const auto &a = p1.interfaces[2], &b = p2.interfaces[2];
+        float maxd = 0;
+        for (int k = 0; k < a.depth.size(); ++k)
+            maxd = std::max(maxd, std::fabs(a.depth[k] - b.depth[k]));
+        printf("interface depth max diff: %g\n", maxd);
+        if (maxd > 1e-3f) { printf("FAIL: depth mismatch\n"); return 1; }
+        if (std::fabs(p2.well.wellheadX - p1.well.wellheadX) > 1e-9 ||
+            p2.nextShotId != p1.nextShotId) { printf("FAIL: well/nextShotId mismatch\n"); return 1; }
+    }
 
     printf("SELFTEST PASS\n");
     return 0;

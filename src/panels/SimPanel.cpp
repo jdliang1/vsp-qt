@@ -215,6 +215,7 @@ void SimPanel::onShotDone(FdResult r) {
 }
 
 void SimPanel::onAllDone() {
+    m_progress->setValue(100);
     m_running = false;
     m_runBtn->setEnabled(true);
     m_cancelBtn->setEnabled(false);

@@ -42,6 +42,11 @@ void ModelPanel::buildUi() {
     auto *btnDel = new QPushButton(QStringLiteral("－ 删除所选层"));
     hb->addWidget(btnAdd); hb->addWidget(btnDel); hb->addStretch();
     vl->addLayout(hb);
+    auto *rhoNote = new QLabel(QStringLiteral(
+        "注：正演为常密度声波方程，密度暂不参与计算（仅显示与后续扩展用）。"));
+    rhoNote->setStyleSheet("color:#8a919e");
+    rhoNote->setWordWrap(true);
+    vl->addWidget(rhoNote);
     root->addWidget(gbLayers);
 
     // ---- 界面生成器 ----

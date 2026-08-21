@@ -119,8 +119,7 @@ void VspPanel::onShotPicked(double x, double y) {
 }
 
 void VspPanel::refreshShots() {
-    m_shotTable->setRowCount(m_proj->shots.size());
-    for (int i = 0; i < m_proj->shots.size(); ++i) {
+    m_shotTable->setRowCount(m_proj->shots.size());    for (int i = 0; i < m_proj->shots.size(); ++i) {
         const auto &s = m_proj->shots[i];
         auto mk = [&](int c, const QString &t) {
             auto *it = new QTableWidgetItem(t);
@@ -131,6 +130,12 @@ void VspPanel::refreshShots() {
         mk(1, QString::number(int(s.x)));
         mk(2, QString::number(int(s.y)));
     }
+}
+
+void VspPanel::syncWellUi() {
+    m_whX->setValue(m_proj->well.wellheadX);
+    m_whY->setValue(m_proj->well.wellheadY);
+    refreshShots();
 }
 
 } // namespace vsp

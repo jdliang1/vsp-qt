@@ -1,6 +1,11 @@
 #include "Project.h"
 #include <cmath>
 #include <algorithm>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QFile>
+#include <QSaveFile>
 
 namespace vsp {
 
@@ -215,6 +220,169 @@ void Project::removeShot(int id) {
 void Project::clearShots() {
     shots.clear();
     emit geometryChanged();
+}
+
+/* ---------------- 持久化（JSON 工程文件） ---------------- */
+
+bool Project::saveToJson(const QString &path, QString *err) const {
+    QJsonObject root;
+    root[QStringLiteral("app")] = QStringLiteral("vsp-studio");
+    root[QStringLiteral("version")] = 1;
+
+    QJsonObject je;
+    je[QStringLiteral("x0")] = extent.x0; je[QStringLiteral("y0")] = extent.y0;
+    je[QStringLiteral("xSize")] = extent.xSize; je[QStringLiteral("ySize")] = extent.ySize;
+    root[QStringLiteral("extent")] = je;
+
+    QJsonArray ifs;
+    for (const auto &s : interfaces) {
+        QJsonObject jo;
+        jo[QStringLiteral("name")] = s.name;
+        jo[QStringLiteral("nx")] = s.nx; jo[QStringLiteral("ny")] = s.ny;
+        QJsonArray d;
+        for (float v : s.depth) d.append(double(v));
+        jo[QStringLiteral("depth")] = d;
+        ifs.append(jo);
+    }
+    root[QStringLiteral("interfaces")] = ifs;
+
+    QJsonArray lys;
+    for (const auto &L : layers) {
+        QJsonObject jo;
+        jo[QStringLiteral("name")] = L.name;
+        jo[QStringLiteral("vp")] = L.vp; jo[QStringLiteral("rho")] = L.rho;
+        jo[QStringLiteral("color")] = L.color.name();
+        lys.append(jo);
+    }
+    root[QStringLiteral("layers")] = lys;
+
+    QJsonObject jw;
+    jw[QStringLiteral("wellheadX")] = well.wellheadX;
+    jw[QStringLiteral("wellheadY")] = well.wellheadY;
+    QJsonArray pts;
+    for (const auto &p : well.points) {
+        QJsonObject jp;
+        jp[QStringLiteral("tvd")] = p.tvd; jp[QStringLiteral("x")] = p.x; jp[QStringLiteral("y")] = p.y;
+        pts.append(jp);
+    }
+    jw[QStringLiteral("points")] = pts;
+    root[QStringLiteral("well")] = jw;
+
+    QJsonArray gs;
+    for (const auto &g : geophones) {
+        QJsonObject jg;
+        jg[QStringLiteral("id")] = g.id; jg[QStringLiteral("tvd")] = g.tvd;
+        jg[QStringLiteral("x")] = g.x; jg[QStringLiteral("y")] = g.y;
+        gs.append(jg);
+    }
+    root[QStringLiteral("geophones")] = gs;
+
+    QJsonArray ss;
+    for (const auto &s : shots) {
+        QJsonObject js;
+        js[QStringLiteral("id")] = s.id; js[QStringLiteral("x")] = s.x;
+        js[QStringLiteral("y")] = s.y; js[QStringLiteral("name")] = s.name;
+        ss.append(js);
+    }
+    root[QStringLiteral("shots")] = ss;
+    root[QStringLiteral("nextShotId")] = nextShotId;
+
+    QSaveFile f(path); // 写临时文件再原子替换，避免中断产生半个工程文件
+    if (!f.open(QIODevice::WriteOnly)) { if (err) *err = f.errorString(); return false; }
+    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    if (!f.commit()) { if (err) *err = f.errorString(); return false; }
+    return true;
+}
+
+bool Project::loadFromJson(const QString &path, QString *err) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) { if (err) *err = f.errorString(); return false; }
+    QJsonParseError pe;
+    QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &pe);
+    if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+        if (err) *err = QStringLiteral("JSON 解析失败：%1").arg(pe.errorString());
+        return false;
+    }
+    const QJsonObject root = doc.object();
+
+    // 先解析到局部变量，全部校验通过后再提交；失败时当前工程保持不变
+    ModelExtent e;
+    const QJsonObject je = root[QStringLiteral("extent")].toObject();
+    e.x0 = je[QStringLiteral("x0")].toDouble();
+    e.y0 = je[QStringLiteral("y0")].toDouble();
+    e.xSize = je[QStringLiteral("xSize")].toDouble(4000);
+    e.ySize = je[QStringLiteral("ySize")].toDouble(4000);
+
+    QVector<InterfaceSurface> ifs;
+    for (const auto &v : root[QStringLiteral("interfaces")].toArray()) {
+        const QJsonObject jo = v.toObject();
+        InterfaceSurface s;
+        s.name = jo[QStringLiteral("name")].toString();
+        s.nx = jo[QStringLiteral("nx")].toInt();
+        s.ny = jo[QStringLiteral("ny")].toInt();
+        for (const auto &dv : jo[QStringLiteral("depth")].toArray())
+            s.depth.push_back(float(dv.toDouble()));
+        if (s.nx < 2 || s.ny < 2 || s.depth.size() != s.nx * s.ny) {
+            if (err) *err = QStringLiteral("界面「%1」深度数组大小与 nx×ny 不符").arg(s.name);
+            return false;
+        }
+        ifs.push_back(s);
+    }
+
+    QVector<Layer> lys;
+    for (const auto &v : root[QStringLiteral("layers")].toArray()) {
+        const QJsonObject jo = v.toObject();
+        Layer L;
+        L.name = jo[QStringLiteral("name")].toString();
+        L.vp = float(jo[QStringLiteral("vp")].toDouble(2200));
+        L.rho = float(jo[QStringLiteral("rho")].toDouble(2100));
+        L.color = QColor(jo[QStringLiteral("color")].toString(QStringLiteral("#4da3ff")));
+        lys.push_back(L);
+    }
+    if (lys.isEmpty() || ifs.size() != lys.size() + 1) {
+        if (err) *err = QStringLiteral("界面数必须等于地层数 + 1（%1 个界面 / %2 层）")
+                            .arg(ifs.size()).arg(lys.size());
+        return false;
+    }
+
+    // 校验通过，提交
+    extent = e; interfaces = ifs; layers = lys;
+
+    const QJsonObject jw = root[QStringLiteral("well")].toObject();
+    well.wellheadX = jw[QStringLiteral("wellheadX")].toDouble();
+    well.wellheadY = jw[QStringLiteral("wellheadY")].toDouble();
+    well.points.clear();
+    for (const auto &v : jw[QStringLiteral("points")].toArray()) {
+        const QJsonObject jp = v.toObject();
+        well.points.push_back({jp[QStringLiteral("tvd")].toDouble(),
+                               jp[QStringLiteral("x")].toDouble(),
+                               jp[QStringLiteral("y")].toDouble()});
+    }
+    if (well.points.isEmpty()) rebuildWell(false, 90, 0, 0); // 兜底：直井
+
+    geophones.clear();
+    for (const auto &v : root[QStringLiteral("geophones")].toArray()) {
+        const QJsonObject jg = v.toObject();
+        geophones.push_back({jg[QStringLiteral("id")].toInt(),
+                             jg[QStringLiteral("tvd")].toDouble(),
+                             jg[QStringLiteral("x")].toDouble(),
+                             jg[QStringLiteral("y")].toDouble()});
+    }
+
+    shots.clear();
+    for (const auto &v : root[QStringLiteral("shots")].toArray()) {
+        const QJsonObject js = v.toObject();
+        shots.push_back({js[QStringLiteral("id")].toInt(),
+                         js[QStringLiteral("x")].toDouble(),
+                         js[QStringLiteral("y")].toDouble(),
+                         js[QStringLiteral("name")].toString()});
+    }
+    nextShotId = root[QStringLiteral("nextShotId")].toInt(1);
+    for (const auto &s : shots) nextShotId = std::max(nextShotId, s.id + 1);
+
+    emit modelChanged();
+    emit geometryChanged();
+    return true;
 }
 
 } // namespace vsp

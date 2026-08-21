@@ -79,7 +79,7 @@ void InterfaceMapWidget::paintEvent(QPaintEvent *) {
             double t = double(s.at(ix, iy) - dmin) / (dmax - dmin);
             img.setPixelColor(ix, iy, depthColor(t));
         }
-    p.drawImage(r, img.mirrored(false, true)); // y 向下增大 ↔ 屏幕向下
+    p.drawImage(r, img.flipped(Qt::Vertical)); // y 向下增大 ↔ 屏幕向下
 
     p.setPen(QPen(QColor(200, 205, 215), 1));
     p.drawRect(r);

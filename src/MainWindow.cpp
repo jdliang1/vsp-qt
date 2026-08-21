@@ -12,6 +12,9 @@
 #include <QStatusBar>
 #include <QAction>
 #include <QApplication>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
 
 namespace vsp {
 
@@ -63,6 +66,62 @@ MainWindow::MainWindow() {
     statusBar()->addWidget(m_status, 1);
 
     // 菜单
+    QMenu *mFile = menuBar()->addMenu(QStringLiteral("文件(&F)"));
+    auto updateTitle = [this] {
+        QString t = QStringLiteral("VSP Studio — 三维速度模型编辑与 VSP 波场正演");
+        if (!m_filePath.isEmpty())
+            t += QStringLiteral("  [%1]").arg(QFileInfo(m_filePath).fileName());
+        setWindowTitle(t);
+    };
+    auto doSave = [this, updateTitle](const QString &path) {
+        QString err;
+        if (!m_proj->saveToJson(path, &err)) {
+            QMessageBox::warning(this, QStringLiteral("保存失败"), err);
+            return false;
+        }
+        m_filePath = path;
+        updateTitle();
+        m_status->setText(QStringLiteral("已保存 %1").arg(path));
+        return true;
+    };
+    connect(mFile->addAction(QStringLiteral("新建工程")), &QAction::triggered, this,
+            [this, updateTitle, vspPanel] {
+        m_proj->makeDefault();
+        m_filePath.clear();
+        vspPanel->syncWellUi();
+        updateTitle();
+        m_status->setText(QStringLiteral("已新建默认工程"));
+    });
+    connect(mFile->addAction(QStringLiteral("打开工程…")), &QAction::triggered, this,
+            [this, updateTitle, vspPanel] {
+        QString path = QFileDialog::getOpenFileName(this, QStringLiteral("打开工程"), QString(),
+                                                    QStringLiteral("VSP 工程 (*.vsp.json *.json)"));
+        if (path.isEmpty()) return;
+        QString err;
+        if (!m_proj->loadFromJson(path, &err)) {
+            QMessageBox::warning(this, QStringLiteral("打开失败"), err);
+            return;
+        }
+        m_filePath = path;
+        vspPanel->syncWellUi();
+        updateTitle();
+        m_status->setText(QStringLiteral("已打开 %1").arg(path));
+    });
+    connect(mFile->addAction(QStringLiteral("保存工程")), &QAction::triggered, this, [this, doSave] {
+        QString path = m_filePath;
+        if (path.isEmpty()) {
+            path = QFileDialog::getSaveFileName(this, QStringLiteral("保存工程"),
+                                                QStringLiteral("project.vsp.json"),
+                                                QStringLiteral("VSP 工程 (*.vsp.json)"));
+            if (path.isEmpty()) return;
+        }
+        doSave(path);
+    });
+    connect(mFile->addAction(QStringLiteral("工程另存为…")), &QAction::triggered, this, [this, doSave] {
+        QString path = QFileDialog::getSaveFileName(this, QStringLiteral("工程另存为"), m_filePath,
+                                                    QStringLiteral("VSP 工程 (*.vsp.json)"));
+        if (!path.isEmpty()) doSave(path);
+    });
     QMenu *mView = menuBar()->addMenu(QStringLiteral("视图(&V)"));
     QAction *actWire = mView->addAction(QStringLiteral("界面线框模式"));
     actWire->setCheckable(true);

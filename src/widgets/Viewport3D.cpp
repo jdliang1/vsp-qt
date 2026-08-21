@@ -308,12 +308,19 @@ void Viewport3D::paintGL() {
     drawMesh(m_geos);
     drawMesh(m_shots);
 
+    if (m_wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    // 先绘制不透明界面（正常写深度）
+    for (const auto &m : m_surfaces)
+        if (m.alpha >= 1.f) drawMesh(m);
+    // 半透明界面（如地表）最后绘制并关闭深度写入，避免错误遮挡下方界面
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    if (m_wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-    for (const auto &m : m_surfaces) drawMesh(m);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glDepthMask(GL_FALSE);
+    for (const auto &m : m_surfaces)
+        if (m.alpha < 1.f) drawMesh(m);
+    glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
     m_prog->release();
 }

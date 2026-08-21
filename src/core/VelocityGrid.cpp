@@ -16,11 +16,22 @@ VelocityVolume sampleVelocityGrid(const Project &proj, int nx, int ny, int nz, d
     QVector<double> colZ(si.size());
 
     for (int iy = 0; iy < ny; ++iy) {
-        int sy = std::min(sny - 1, int(std::lround((ny > 1 ? double(iy) / (ny - 1) : 0.0) * (sny - 1))));
+        // 界面深度双线性插值（与 Section2D 一致，替代原先的最近邻取样），
+        // 保证速度体与正演剖面在同一位置取到相同层位
+        double fy = (ny > 1 ? double(iy) / (ny - 1) : 0.0) * (sny - 1);
+        int y0i = std::max(0, std::min(sny - 2, int(fy)));
+        double ty = std::max(0.0, std::min(1.0, fy - y0i));
         for (int ix = 0; ix < nx; ++ix) {
-            int sx = std::min(snx - 1, int(std::lround((nx > 1 ? double(ix) / (nx - 1) : 0.0) * (snx - 1))));
-            int k = sy * snx + sx;
-            for (int i = 0; i < si.size(); ++i) colZ[i] = si[i].depth[k];
+            double fx = (nx > 1 ? double(ix) / (nx - 1) : 0.0) * (snx - 1);
+            int x0i = std::max(0, std::min(snx - 2, int(fx)));
+            double tx = std::max(0.0, std::min(1.0, fx - x0i));
+            for (int i = 0; i < si.size(); ++i) {
+                const auto &d = si[i].depth;
+                colZ[i] = d[y0i * snx + x0i] * (1 - tx) * (1 - ty)
+                        + d[y0i * snx + x0i + 1] * tx * (1 - ty)
+                        + d[(y0i + 1) * snx + x0i] * (1 - tx) * ty
+                        + d[(y0i + 1) * snx + x0i + 1] * tx * ty;
+            }
             size_t base = (size_t(iy) * nx + ix) * nz;
             for (int iz = 0; iz < nz; ++iz) {
                 double z = iz * dz + dz / 2;

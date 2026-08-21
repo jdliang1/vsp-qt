@@ -37,17 +37,21 @@ FdResult solveOneShot(const FdJob &job, std::atomic<bool> *cancel,
     res.geoTvd = job.sec.geoTvd; res.offsets = job.sec.offsets;
     res.nx2 = nx; res.nz = nz; res.dx2 = dx; res.dz = dz; res.sMin = job.sec.sMin;
 
-    // 快照
+    // 快照：帧数严格不超过 maxFrames，且总内存受 256 MB 上限约束
+    const size_t N = size_t(nx) * nz;
     int snapEvery = 0, nFrames = 0;
     if (job.maxFrames > 0) {
-        snapEvery = std::max(1, nt / job.maxFrames);
-        nFrames = nt / snapEvery + 1;
-        res.snaps.fill(0.f, size_t(nFrames) * nz * nx);
+        const size_t kMaxSnapBytes = size_t(256) << 20;
+        int maxByMem = int(std::max<size_t>(1, kMaxSnapBytes / (N * 4)));
+        int mf = std::max(2, std::min(job.maxFrames, maxByMem));
+        snapEvery = std::max(1, (nt - 1 + mf - 2) / (mf - 1)); // ceil((nt-1)/(mf-1))
+        nFrames = (nt - 1) / snapEvery + 1;
+        if ((nt - 1) % snapEvery != 0) ++nFrames; // 末帧（it==nt-1）单独计入
+        res.snaps.fill(0.f, size_t(nFrames) * N);
     }
     res.snapEvery = snapEvery; res.nFrames = nFrames;
 
     // 波场缓冲
-    const size_t N = size_t(nx) * nz;
     QVector<float> pPrev(N, 0.f), pCur(N, 0.f), pNext(N, 0.f);
     QVector<float> v2(N);
     for (size_t i = 0; i < N; ++i) {
@@ -152,14 +156,16 @@ FdResult solveOneShot(const FdJob &job, std::atomic<bool> *cancel,
 
 void FdRunner::runJobs(QVector<FdJob> jobs) {
     m_cancel.store(false);
-    for (int i = 0; i < jobs.size(); ++i) {
+    const int n = jobs.size();
+    for (int i = 0; i < n; ++i) {
         if (m_cancel.load()) break;
         const FdJob &job = jobs[i];
-        emit progress(job.shotIndex, 0,
-                      QStringLiteral("炮 %1：%2×%3 网格").arg(job.shotName)
-                          .arg(job.sec.nx2).arg(job.sec.nz));
-        FdResult r = solveOneShot(job, &m_cancel, [this, idx = job.shotIndex](int pct) {
-            emit progress(idx, pct, QString());
+        // 进度百分比按全部炮点折算为总体进度
+        emit progress(job.shotIndex, int(100.0 * i / n),
+                      QStringLiteral("炮 %1（%2/%3）：%4×%5 网格").arg(job.shotName)
+                          .arg(i + 1).arg(n).arg(job.sec.nx2).arg(job.sec.nz));
+        FdResult r = solveOneShot(job, &m_cancel, [this, i, n, idx = job.shotIndex](int pct) {
+            emit progress(idx, int((i * 100.0 + pct) / n), QString());
         });
         if (m_cancel.load()) break;
         emit shotDone(std::move(r));

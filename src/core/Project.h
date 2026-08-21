@@ -77,6 +77,10 @@ public:
 
     static WellPoint pointOnWell(const WellPath &w, double tvd);
 
+    // ---- 持久化（JSON 工程文件） ----
+    bool saveToJson(const QString &path, QString *err = nullptr) const;
+    bool loadFromJson(const QString &path, QString *err = nullptr);
+
 signals:
     void modelChanged();
     void geometryChanged();

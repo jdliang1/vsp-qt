@@ -39,8 +39,9 @@ void SegyWriter::writeBinaryHeader(QFile &f, int ns, int dtMicros) {
     auto put16 = [&](int off, qint16 v) { qToBigEndian(v, reinterpret_cast<uchar*>(h.data() + off)); };
     put32(0, 1);                    // job id
     put32(4, 1);                    // line number
-    put16(16, qint16(dtMicros));    // sample interval (us)
-    put16(20, qint16(ns));          // samples per trace
+    // int16 字段钳位到 [1, 32767]，防止大 dz / 长记录在道头溢出为负值
+    put16(16, qint16(std::max(1, std::min(32767, dtMicros))));    // sample interval (us)
+    put16(20, qint16(std::max(1, std::min(32767, ns))));          // samples per trace
     put16(24, 5);                   // data format: 4-byte IEEE float
     put16(28, 1);                   // trace sorting: as recorded
     put16(54, 1);                   // measurement system: meters
@@ -67,8 +68,8 @@ void SegyWriter::writeTraceHeader(QFile &f, int tracl, int fldr, int tracf,
     put32(76, qint32(std::lround(sy)));       // source Y
     put32(80, qint32(std::lround(rx)));       // group X
     put32(84, qint32(std::lround(ry)));       // group Y
-    put16(114, qint16(ns));                   // samples
-    put16(116, qint16(dtMicros));             // interval us
+    put16(114, qint16(std::max(1, std::min(32767, ns))));         // samples
+    put16(116, qint16(std::max(1, std::min(32767, dtMicros))));   // interval us
     put32(180, qint32(std::lround(rx)));      // CDP X
     put32(184, qint32(std::lround(ry)));      // CDP Y
     put32(188, inlineNo);                     // inline

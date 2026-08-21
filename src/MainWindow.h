@@ -4,6 +4,7 @@
 #include <QTabWidget>
 #include <QDockWidget>
 #include <QLabel>
+#include <QString>
 
 namespace vsp {
 
@@ -30,6 +31,7 @@ private:
     SnapshotWidget *m_snap;
     QTabWidget *m_bottomTabs;
     QLabel *m_status;
+    QString m_filePath; // 当前工程文件路径（空 = 未保存过）
 };
 
 } // namespace vsp
